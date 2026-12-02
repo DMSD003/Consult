@@ -17,7 +17,7 @@ export class AuthController {
     /**
      * Send the session Id to the service,
      * Send back cookies to the client when the user is new on the site
-     * send all session data to the client when the user already has a sessoni
+     * send all session data to the client when the user already has a session
      *
     */
     createOrSendSession =  async (req: Request, res: Response) => {

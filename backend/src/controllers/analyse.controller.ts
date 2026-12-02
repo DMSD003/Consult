@@ -5,6 +5,7 @@ import { NewAnalyseDataSchema } from '../zod.schemas/analyse.schema';
 export class AnalyseController {
     private analyseService = new AnalyseService();
 
+    // When the user create new project
     newConversation = async (req: Request, res: Response) => {
 
         const data: NewAnalyseDataSchema = req.body;

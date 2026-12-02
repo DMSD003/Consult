@@ -3,9 +3,10 @@ node_modules
 .env
 seed.sh
 seed.language.sh
-/generated/prisma
+generated/
 node_modules/
-.agents/skills/prisma-composer-core-concepts/SKILL.md
-backend/.claude/skills/prisma-composer-core-concepts/SKILL.md
-backend/.cursor/skills/prisma-composer-core-concepts/SKILL.md
-backend/.devin/skills/prisma-composer-core-concepts/SKILL.md
+.agents/
+.claude/
+.cursor/
+.windsurf/
+.devin/

@@ -9,6 +9,7 @@ import { hashData,  verifyHash } from '../utils/hash';
 export class AuthService {
     private userRepository = new UserRepository();
 
+    // Create new session or sends it's data when he has already been conneted at least once
     async sendOrCreateSession(userAgent: string ,sessionId?: string) {
         let userIdEl; 
         if(sessionId) {

@@ -2,7 +2,8 @@ import  { prisma } from '../configs/db';
 import { hashToken } from '../utils/hash';
 
 export class UserRepository {
-
+    
+    // CHeck the session of a user
     checkSession = async (sessionId: string) => {
         
         const user = await prisma.user.findUnique({
