@@ -1,0 +1,9 @@
+ALTER TABLE "Analysis"
+ADD COLUMN "updatedAt" TIMESTAMP(3);
+
+UPDATE "Analysis"
+SET "updatedAt" = CURRENT_TIMESTAMP
+WHERE "updatedAt" IS NULL;
+
+ALTER TABLE "Analysis"
+ALTER COLUMN "updatedAt" SET NOT NULL;

@@ -248,4 +248,5 @@ model Analysis {
   error String?
   input Json
   createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }

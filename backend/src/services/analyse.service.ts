@@ -1,11 +1,5 @@
 import { AnalyseRepository } from '../repositories/analyse.repository';
 import { NewAnalyseDataSchema } from '../zod.schemas/analyse.schema';
-export interface newAnalyseData {
-    title: string | null;
-    description: string;
-    sector: string;
-    projectSize: string | null;
-}
 
 export class AnalyseService {
     private analyseRepository = new AnalyseRepository();

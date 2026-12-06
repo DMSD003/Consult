@@ -29,6 +29,7 @@
   },
   "scripts": {
     "dev": "tsx watch server.ts",
+    "worker": "tsx src/worker.ts",
     "postinstall": "prisma skills sync || exit 0"
   }
 }

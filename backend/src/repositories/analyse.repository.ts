@@ -111,7 +111,10 @@ export class AnalyseRepository {
             const conversationId = result.id;
 
             const newAnalyse = await tx.analysis.create({
-                data: {input: JSON.stringify(analyseData)}
+                data: {
+                    conversationId,
+                    input: analyseData,
+                }
             });
             return {analyseId: newAnalyse.id, conversationId};
         });
@@ -133,5 +136,76 @@ export class AnalyseRepository {
         data: { extractedNeeds: needs as unknown as Prisma.InputJsonValue}
       })
     }
+
+    /**
+     * Réserve une analyse de façon atomique pour un seul worker.
+     * SKIP LOCKED permet aux cinq workers (et à plusieurs processus) de
+     * réclamer des lignes différentes sans attendre les verrous des autres.
+     * Un travail Processing vieux de cinq minutes est considéré abandonné
+     * et récupérable après un arrêt brutal du processus.
+     */
+    claimNextAnalysis = async () => prisma.$transaction(async (tx) => {
+        const jobs = await tx.$queryRaw<Array<{
+            id: string;
+            conversationId: number;
+            input: Prisma.JsonValue;
+        }>>`
+            SELECT id, "conversationId", input
+            FROM "Analysis"
+            WHERE "conversationId" IS NOT NULL
+              AND (
+                status = 'Pending'
+                OR (status = 'Processing' AND "updatedAt" < NOW() - INTERVAL '5 minutes')
+              )
+            ORDER BY "createdAt" ASC
+            LIMIT 1
+            FOR UPDATE SKIP LOCKED
+        `;
+
+        const job = jobs[0];
+        if (!job) {
+            return null;
+        }
+
+        await tx.analysis.update({
+            where: { id: job.id },
+            data: { status: 'Processing', error: null },
+        });
+
+        return job;
+    });
+
+    /**
+     * Écrit les résultats de l'analyse et son statut dans une transaction :
+     * le travail n'est jamais marqué Completed si ses résultats n'ont pas été
+     * sauvegardés avec succès.
+     */
+    completeAnalysis = async (
+        analysisId: string,
+        conversationId: number,
+        title: string,
+        needs: ExtractedNeeds,
+    ) => prisma.$transaction(async (tx) => {
+        await tx.conversation.update({
+            where: { id: conversationId },
+            data: {
+                title,
+                extractedNeeds: needs as unknown as Prisma.InputJsonValue,
+            },
+        });
+
+        return tx.analysis.update({
+            where: { id: analysisId },
+            data: { status: 'Completed', error: null },
+        });
+    });
+
+    failAnalysis = async (analysisId: string, error: string) => prisma.analysis.update({
+        where: { id: analysisId },
+        data: {
+            status: 'Failed',
+            error: error.slice(0, 2_000),
+        },
+    });
 
 }
