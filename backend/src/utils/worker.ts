@@ -6,12 +6,10 @@ const WORKER_POLL_INTERVAL_MS = 1_000;
 const MAX_ATTEMPTS = 3;
 const BASE_RETRY_DELAY_MS = 1_000;
 
-const analyseRepository = new AnalyseRepository();
+const analyseRepository = new AnalyseRepository();  
 
 /**
- * Réessaie uniquement les erreurs que les fonctions IA ont explicitement
- * marquées comme temporaires. Le nombre d'essais est borné pour qu'une
- * indisponibilité du fournisseur ne bloque pas indéfiniment un worker.
+ * Only retry error that AI features have
  */
 export async function withRetry<T>(
     operation: () => Promise<T>,
@@ -45,48 +43,20 @@ export async function withRetry<T>(
     }
 
     throw new Error('withRetry ended without a result');
-}
+
+
+    const sleep = (ms:number) => new Promise ((r) => setTimeout(r, ms));
+
 
 /**
  * Une boucle consomme les analyses persistées. Chaque worker réclame un seul
  * travail à la fois; la réservation atomique est faite par le repository.
  */
-export async function workerLoop(workerId: number, signal: AbortSignal): Promise<void> {
-    console.info(`[worker ${workerId}] started`);
-
-    while (!signal.aborted) {
-        let job: Awaited<ReturnType<AnalyseRepository['claimNextAnalysis']>> = null;
-        try {
-            job = await analyseRepository.claimNextAnalysis();
-        } catch (error) {
-            console.error(`[worker ${workerId}] could not claim an analysis`, error);
-            await sleep(WORKER_POLL_INTERVAL_MS * 2, signal);
-            continue;
-        }
-
-        if (!job) {
-            await sleep(WORKER_POLL_INTERVAL_MS, signal);
-            continue;
-        }
-
-        console.info(`[worker ${workerId}] processing analysis ${job.id}`);
-        try {
-            await processAnalysis(job.id, job.conversationId, job.input);
-            console.info(`[worker ${workerId}] completed analysis ${job.id}`);
-        } catch (error) {
-            const message = error instanceof Error ? error.message : 'Unknown analysis error';
-            console.error(`[worker ${workerId}] analysis ${job.id} failed`, error);
-            try {
-                await analyseRepository.failAnalysis(job.id, message);
-            } catch (persistError) {
-                // Si la base est momentanément indisponible, le travail reste
-                // Processing et pourra être repris après expiration du bail.
-                console.error(`[worker ${workerId}] could not save failure for ${job.id}`, persistError);
-            }
-        }
+export async function workerLoop(): Promise<void> {
+    while(true) {
+        const job = new AnalyseRepository()
+        if (!job) sleep(1000);
     }
-
-    console.info(`[worker ${workerId}] stopped`);
 }
 
 async function processAnalysis(
@@ -125,28 +95,7 @@ async function processAnalysis(
         `extract needs for analysis ${analysisId}`,
     );
 
-    await analyseRepository.completeAnalysis(analysisId, conversationId, title, needs);
-}
+    await analyseRepository.completeAnalysis(analysisId, conversationId, title, needs);    
 
-/**
- * Temporisateur interruptible : à l'arrêt, les workers sortent sans attendre
- * la fin de la période de polling. Le travail déjà commencé est terminé.
- */
-function sleep(milliseconds: number, signal?: AbortSignal): Promise<void> {
-    return new Promise((resolve) => {
-        if (signal?.aborted) {
-            resolve();
-            return;
-        }
 
-        const timer = setTimeout(finish, milliseconds);
-
-        function finish(): void {
-            clearTimeout(timer);
-            signal?.removeEventListener('abort', finish);
-            resolve();
-        }
-
-        signal?.addEventListener('abort', finish, { once: true });
-    });
 }

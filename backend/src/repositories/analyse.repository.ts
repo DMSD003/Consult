@@ -12,6 +12,17 @@ interface newAnalyseData {
 type Level = "low" | "medium" | "high";
 type Priority = "must" | "should" | "nice";
 
+interface jobInterface {
+    error: string | null;
+    id: string;
+    messageId: number | null;
+    conversationId: number | null;
+    status: string;
+    input: Prisma.JsonValue;
+    createdAt: Date;
+    updatedAt: Date;
+} 
+
 export interface ExtractedNeeds {
   schemaVersion: number;                 // 1, pour faire évoluer la structure plus tard
 
@@ -137,43 +148,17 @@ export class AnalyseRepository {
       })
     }
 
+    
     /**
-     * Réserve une analyse de façon atomique pour un seul worker.
-     * SKIP LOCKED permet aux cinq workers (et à plusieurs processus) de
-     * réclamer des lignes différentes sans attendre les verrous des autres.
-     * Un travail Processing vieux de cinq minutes est considéré abandonné
-     * et récupérable après un arrêt brutal du processus.
+     * Book a pending analysis
      */
-    claimNextAnalysis = async () => prisma.$transaction(async (tx) => {
-        const jobs = await tx.$queryRaw<Array<{
-            id: string;
-            conversationId: number;
-            input: Prisma.JsonValue;
-        }>>`
-            SELECT id, "conversationId", input
-            FROM "Analysis"
-            WHERE "conversationId" IS NOT NULL
-              AND (
-                status = 'Pending'
-                OR (status = 'Processing' AND "updatedAt" < NOW() - INTERVAL '5 minutes')
-              )
-            ORDER BY "createdAt" ASC
-            LIMIT 1
-            FOR UPDATE SKIP LOCKED
-        `;
-
-        const job = jobs[0];
-        if (!job) {
-            return null;
-        }
-
-        await tx.analysis.update({
-            where: { id: job.id },
-            data: { status: 'Processing', error: null },
-        });
-
-        return job;
-    });
+    getJob = async(): Promise<jobInterface | null> => {
+      const job = await prisma.analysis.findFirst({
+  
+        where: {status: "Pending"}, orderBy: {createdAt: "asc"},
+      });
+      return job;
+    } 
 
     /**
      * Écrit les résultats de l'analyse et son statut dans une transaction :
