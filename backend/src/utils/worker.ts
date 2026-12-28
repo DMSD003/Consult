@@ -1,12 +1,16 @@
 import { AiError, extractNeeds, generateTitle } from '../gemini';
 import { AnalyseRepository } from '../repositories/analyse.repository';
 import { newAnalyseDataSchema } from '../zod.schemas/analyse.schema';
+import { prisma } from '../configs/db';
+import { AnalysisType, Analysis} from "@prisma/client";
 
 const WORKER_POLL_INTERVAL_MS = 1_000;
 const MAX_ATTEMPTS = 3;
 const BASE_RETRY_DELAY_MS = 1_000;
 
 const analyseRepository = new AnalyseRepository();  
+
+const sleep = (ms:number) => new Promise ((r) => setTimeout(r, ms));
 
 /**
  * Only retry error that AI features have
@@ -44,58 +48,95 @@ export async function withRetry<T>(
 
     throw new Error('withRetry ended without a result');
 
+}
 
-    const sleep = (ms:number) => new Promise ((r) => setTimeout(r, ms));
 
+/** 
+ * Traite n'importe quelle analyse couteuse
+*/
+export const processAnalysis = async (analysis: Analysis): Promise<unknown> => {
+    const input = (analysis.input as Record<string, any>) || {};
+
+    switch(analysis.type) {
+        case AnalysisType.GENERATE_STACKS:
+            // 1- enregistrer les données et extraire les besoins
+        const needs = extractNeeds(analysis.input);
+            // 2- extraire les données en BD
+            // 3- croiser les données avec classement et toutes les sauvegardes 
+            // return les 3 stacks générées
+            break;
+
+        case AnalysisType.UPDATE_REQUIREMENTS:
+            // 1- Mettre à jour les nouveaux besoins
+            // 2- Recommencer le processus de génération de stacks
+            // Return le résultat
+            break;
+
+        case AnalysisType.GENERATE_DELIVRABLES:
+            // 1- à partir de ce qu'on a en BD sur la stack choisie, on Génère un ou plusieurs livrable
+            //return le résultat
+            break;
+
+        case AnalysisType.ANALYSE_REPO:
+            // 1- Analyser le repo et tout ce qui y est lié
+            // 2- return le résultat
+    }
+};
 
 /**
- * Une boucle consomme les analyses persistées. Chaque worker réclame un seul
- * travail à la fois; la réservation atomique est faite par le repository.
+ * Execute une analyse et libère le worker à la fin
  */
-export async function workerLoop(): Promise<void> {
-    while(true) {
-        const job = new AnalyseRepository()
-        if (!job) sleep(1000);
-    }
+ 
+const runAnalysis = async (analysis: Analysis): Promise<void> => {
+
 }
 
-async function processAnalysis(
-    analysisId: string,
-    conversationId: number,
-    rawInput: unknown,
-): Promise<void> {
-    // Les anciennes lignes stockent parfois input comme une chaîne JSON.
-    // Les nouvelles lignes conservent l'objet JSON directement.
-    let inputValue: unknown = rawInput;
-    if (typeof rawInput === 'string') {
-        try {
-            inputValue = JSON.parse(rawInput);
-        } catch (error) {
-            throw new Error('Analysis input contains invalid JSON', { cause: error });
+
+export async function workerLoop(): Promise<void> {
+
+    // La boucle qui va permettre de lancer les workers indéfiniment
+    while(true) {
+        try { 
+            // Premiere étape: trouver une analyse avec le status "pending"
+            const job = await analyseRepository.getJob();
+            if (!job) {
+                sleep(1000);
+                continue;
+            }
+            // Seconde étape: prendre la tâche (deux workers ne peuvent pas prendre la même tâche)
+            const took = await prisma.analysis.updateMany({
+                where: {id: job.id, status: "Pending"},
+                data: {status: "Running"}
+            });
+
+            // Si count === 0 alors un autre worker a déja pris la tâche
+            if (took.count === 0) {
+                continue;
+            }
+
+            try {
+                await withRetry({operation: () => processAnalysis(job), operationName: `${job.type}`});
+
+                await prisma.analysis.update({
+                    where: {id: job.id},
+                    data: {
+                        status:"Completed", 
+                    }
+                });
+            } catch(e:any) {
+                await prisma.analysis.update({
+                    where: {id: job.id},
+                    data: {
+                        status: "Failled",
+                        error: e?.message || "Unknown error",
+                    }
+                });
+            }
+        } catch(error) {
+            console.error("Erreur au niveau du workerLoop", error);
+            sleep(3000);
         }
     }
-
-    const parsedInput = newAnalyseDataSchema.safeParse(inputValue);
-    if (!parsedInput.success) {
-        throw new Error('Analysis input does not match the project form schema', {
-            cause: parsedInput.error,
-        });
-    }
-
-    const input = parsedInput.data;
-    const title = input.title?.trim()
-        ? input.title.trim()
-        : await withRetry(
-            () => generateTitle(input.description),
-            `generate title for analysis ${analysisId}`,
-        );
-
-    const needs = await withRetry(
-        () => extractNeeds(input, 'form'),
-        `extract needs for analysis ${analysisId}`,
-    );
-
-    await analyseRepository.completeAnalysis(analysisId, conversationId, title, needs);    
-
-
 }
+
+

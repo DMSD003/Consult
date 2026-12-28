@@ -238,6 +238,14 @@ model FeedBack {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
+enum AnalysisType {
+  GENERATE_STACKS 
+  UPDATE_REQUIREMENTS
+  GENERATE_DELIVRABLES
+  ANALYSE_REPO
+
+}
+
 model Analysis {
   id String @id @default(uuid())
   messageId Int?
@@ -247,6 +255,7 @@ model Analysis {
   status String @default("Pending") 
   error String?
   input Json
+  type AnalysisType @default(GENERATE_STACKS)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }

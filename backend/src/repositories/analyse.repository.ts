@@ -185,6 +185,32 @@ export class AnalyseRepository {
         });
     });
 
+    userFav = async (userId: string) => prisma.$transaction(async(tx) => {
+      const favorites = await tx.favorite.findMany({
+        where: {userId: userId},
+        omit: { userId: true }
+      });
+
+      const knownTechnologies = await tx.knownTechnology.findMany({
+        where: {userId: userId},
+        omit: {userId: true}
+      });
+       return [favorites, knownTechnologies];
+    });
+
+    getBrics = async () => {
+      const brics = await prisma.bric.findMany({
+        include: {
+          goodFor: true,
+          badFor: true,
+          compatibility: true,
+          compatibleProjects: true,
+        }
+      });
+
+      return brics;
+    }
+
     failAnalysis = async (analysisId: string, error: string) => prisma.analysis.update({
         where: { id: analysisId },
         data: {
@@ -193,4 +219,17 @@ export class AnalyseRepository {
         },
     });
 
+    getNeeds = async (conversationId: number) => {
+      const needs = prisma.conversation.findUnique({
+        where: {id: conversationId},
+        select: {extractedNeeds: true}
+      });
+
+      return needs;
+    }
+
 }
+
+export type Needs = Awaited<ReturnType<AnalyseRepository["getNeeds"]>>;
+export type UserFavResult = Awaited<ReturnType<AnalyseRepository["userFav"]>>
+export type BricType = Awaited<ReturnType<AnalyseRepository["getBrics"]>>;
